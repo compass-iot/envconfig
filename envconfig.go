@@ -95,6 +95,14 @@ func gatherInfo(prefix string, spec interface{}, options Options) ([]varInfo, er
 					// nil pointer to a non-struct: leave it alone
 					break
 				}
+				// If the pointer-to-struct has its own Decoder/Setter/etc.,
+				// don't pre-allocate: there are no sub-fields to recurse into,
+				// and pre-allocating would make optional (required:"false")
+				// fields appear set even when their env var is unset.
+				// processField allocates lazily when a value is supplied.
+				if decoderFrom(f) != nil || setterFrom(f) != nil || textUnmarshaler(f) != nil || binaryUnmarshaler(f) != nil {
+					break
+				}
 				// nil pointer to struct: create a zero instance
 				f.Set(reflect.New(f.Type().Elem()))
 			}
@@ -302,6 +310,14 @@ func MustProcessWithOptions(prefix string, spec interface{}, options Options) {
 
 func processField(value string, field reflect.Value) error {
 	typ := field.Type()
+
+	// gatherInfo defers allocation for pointer-to-struct fields with their own
+	// Decoder/Setter/etc. so an unset optional field stays nil. Now that we
+	// have a value to apply, materialize the pointer before resolving the
+	// decoder (whose receiver method would otherwise be called on nil).
+	if typ.Kind() == reflect.Ptr && field.IsNil() && typ.Elem().Kind() == reflect.Struct {
+		field.Set(reflect.New(typ.Elem()))
+	}
 
 	decoder := decoderFrom(field)
 	if decoder != nil {

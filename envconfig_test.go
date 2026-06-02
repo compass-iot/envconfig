@@ -1037,6 +1037,44 @@ func (ss *setterStruct) Set(value string) error {
 	return nil
 }
 
+// TestOptionalPointerDecoderStaysNil verifies that an optional pointer field
+// whose underlying type implements Decoder remains nil when its env var is
+// unset, instead of being eagerly allocated to a zero-value struct. This lets
+// callers use a `pub == nil` check to mean "not configured".
+func TestOptionalPointerDecoderStaysNil(t *testing.T) {
+	var s struct {
+		Decoder       *HonorDecodeInStruct `required:"false"`
+		Setter        *setterStruct        `required:"false"`
+		Binary        *CustomURL           `required:"false"`
+		DecoderSet    *HonorDecodeInStruct `required:"false"`
+		NestedNoCodec *struct {
+			Inner string
+		} `required:"false"`
+	}
+	os.Clearenv()
+	os.Setenv("ENV_CONFIG_DECODERSET", "anything")
+	if err := Process("env_config", &s); err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	if s.Decoder != nil {
+		t.Errorf("Decoder: expected nil for unset optional, got %#v", s.Decoder)
+	}
+	if s.Setter != nil {
+		t.Errorf("Setter: expected nil for unset optional, got %#v", s.Setter)
+	}
+	if s.Binary != nil {
+		t.Errorf("Binary: expected nil for unset optional, got %#v", s.Binary)
+	}
+	if s.DecoderSet == nil || s.DecoderSet.Value != "decoded" {
+		t.Errorf("DecoderSet: expected allocated+decoded, got %#v", s.DecoderSet)
+	}
+	// A pointer-to-struct without its own Decoder still gets allocated, so
+	// its sub-fields can be discovered and populated.
+	if s.NestedNoCodec == nil {
+		t.Errorf("NestedNoCodec: expected non-nil (no Decoder, sub-fields walked)")
+	}
+}
+
 func BenchmarkGatherInfo(b *testing.B) {
 	os.Clearenv()
 	os.Setenv("ENV_CONFIG_DEBUG", "true")
